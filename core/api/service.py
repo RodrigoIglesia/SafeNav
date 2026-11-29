@@ -4,8 +4,10 @@ SafeNav Core - API Layer Service
 --------------------------------
 Initializes the FastAPI service and registers HTTP controllers
 for SafeNav Core capabilities.
+
+The city selected in the UI travels inside RouteRequest.city:
+UI -> API (RouteRequest) -> Routing Engine -> Data Management.
 """
-# TODO: API must send the received city to Routing Engine.
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -54,6 +56,11 @@ def create_api_service() -> FastAPI:
 
     # Shared DataManagement instance
     data_management = DataManagement()
+
+    # Load the default city graph in the background so the first
+    # request does not wait for it. Other cities are loaded on demand
+    # when a request includes them.
+    data_management.preload_graph(background=True)
 
     # Call services interfaces
     routing_service: IRoutingService = RoutingEngine(data_management)

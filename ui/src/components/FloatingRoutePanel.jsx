@@ -4,10 +4,12 @@ import { useState, useRef, useEffect } from "react";
 import L from "leaflet";
 import "./FloatingRoutePanel.css";
 import MapStyleSelector from "./MapStyleSelector";
+import RouteList from "./RouteList";
 import { requestRoute } from "../api.js";
 
 let originTimeout;
 let destinationTimeout;
+let cityTimeout;
 
 // ==============================
 // Geocode
@@ -55,15 +57,138 @@ async function searchPlaces(query, bounds) {
 }
 
 // ==============================
+// City search
+// ==============================
+
+/**
+ * Lowercase and remove accents so "malaga" matches "Málaga".
+ */
+function normalizeText(text) {
+  return (text || "")
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase()
+    .trim();
+}
+
+/**
+ * Cities defined in cities.json that match the query.
+ * Returned first and without network delay.
+ */
+function searchConfiguredCities(query, cities) {
+  const normalizedQuery = normalizeText(query);
+
+  if (!normalizedQuery) return [];
+
+  return Object.entries(cities || {})
+    .filter(([key, city]) =>
+      normalizeText(city.label).includes(normalizedQuery) ||
+      normalizeText(key).includes(normalizedQuery)
+    )
+    .map(([key, city]) => ({
+      key,
+      label: city.label,
+      description: "SafeNav city",
+      // Name sent to the backend to load the city graph.
+      // Optional "query" in cities.json, e.g. "Madrid, Spain".
+      query: city.query || city.label,
+      bounds: city.bounds,
+      configured: true
+    }));
+}
+
+/**
+ * Cities, towns, and villages from Nominatim.
+ * Uses the returned bounding box as the city bounds.
+ */
+async function searchCities(query, signal) {
+  if (!query || query.trim().length < 2) return [];
+
+  const url =
+    "https://nominatim.openstreetmap.org/search" +
+    "?format=jsonv2&limit=6&addressdetails=1&featureType=settlement" +
+    `&q=${encodeURIComponent(query)}`;
+
+  const response = await fetch(url, {
+    headers: { Accept: "application/json" },
+    signal
+  });
+
+  if (!response.ok) return [];
+
+  const results = await response.json();
+
+  return results
+    .filter((place) => Array.isArray(place.boundingbox))
+    .map((place) => {
+      // Nominatim bounding box: [south, north, west, east]
+      const [south, north, west, east] = place.boundingbox.map(parseFloat);
+      const address = place.address || {};
+
+      const label =
+        address.city ||
+        address.town ||
+        address.village ||
+        address.municipality ||
+        place.name ||
+        place.display_name.split(",")[0];
+
+      const description = [address.state, address.country]
+        .filter(Boolean)
+        .join(", ");
+
+      return {
+        key: `osm-${place.osm_type}-${place.osm_id}`,
+        label,
+        description,
+        // Full name avoids ambiguity (e.g. Valencia, Spain vs Venezuela)
+        query: [label, description].filter(Boolean).join(", "),
+        bounds: { south, west, north, east },
+        configured: false
+      };
+    })
+    .filter(({ bounds }) =>
+      [bounds.south, bounds.west, bounds.north, bounds.east].every(Number.isFinite)
+    );
+}
+
+/**
+ * Configured cities first, then Nominatim results without duplicates.
+ */
+function mergeCitySuggestions(configured, remote) {
+  const seen = new Set(configured.map((city) => normalizeText(city.label)));
+  const merged = [...configured];
+
+  for (const city of remote) {
+    const id = `${normalizeText(city.label)}|${normalizeText(city.description)}`;
+    const labelOnly = normalizeText(city.label);
+
+    if (seen.has(labelOnly) || seen.has(id)) continue;
+
+    seen.add(id);
+    merged.push(city);
+  }
+
+  return merged.slice(0, 8);
+}
+
+// ==============================
 // Component
 // ==============================
 export default function FloatingRoutePanel({
   onRouteChange,
+  onEndpointChange,
   onMapStyleChange,
   onCityChange,
   activeCityBounds,
   selectedCity,
-  cities
+  cities,
+  routes,
+  contextDescription,
+  selectedRouteId,
+  hoveredRouteId,
+  onRouteSelect,
+  onRouteHover
 }) {
 
   const [originCoords, setOriginCoords] = useState(null);
@@ -75,7 +200,13 @@ export default function FloatingRoutePanel({
   const [originSuggestions, setOriginSuggestions] = useState([]);
   const [destinationSuggestions, setDestinationSuggestions] = useState([]);
 
+  const [cityQuery, setCityQuery] = useState(selectedCity?.label || "");
+  const [citySuggestions, setCitySuggestions] = useState([]);
+  const [citySearching, setCitySearching] = useState(false);
+  const cityRequestRef = useRef(null);
+
   const [expanded, setExpanded] = useState(true);
+  const [calculating, setCalculating] = useState(false);
 
   const panelRef = useRef(null);
 
@@ -86,11 +217,26 @@ export default function FloatingRoutePanel({
     }
   }, []);
 
+  // Keep the input in sync if the selected city changes from outside
+  useEffect(() => {
+    setCityQuery(selectedCity?.label || "");
+  }, [selectedCity?.key, selectedCity?.label]);
+
+  // Cancel pending city requests on unmount
+  useEffect(() => {
+    return () => {
+      clearTimeout(cityTimeout);
+      cityRequestRef.current?.abort();
+    };
+  }, []);
+
   // ==============================
   // Submit
   // ==============================
   const handleSubmit = async () => {
-    if (!origin || !destination) return;
+    if (!origin || !destination || calculating) return;
+
+    setCalculating(true);
 
     try {
       // Obtain Geocode of the selected suggestion
@@ -106,7 +252,20 @@ export default function FloatingRoutePanel({
         return;
       }
 
+      // Typed addresses (no suggestion selected): show the geocoded points
+      if (!originCoords) {
+        setOriginCoords(finalOrigin);
+        onEndpointChange?.("origin", finalOrigin, origin);
+      }
+
+      if (!destinationCoords) {
+        setDestinationCoords(finalDestination);
+        onEndpointChange?.("destination", finalDestination, destination);
+      }
+
       const routeRequest = {
+        // City used by the backend to select the routing graph
+        city: selectedCity?.query || selectedCity?.label || null,
         origin: {
           lat: finalOrigin[0],
           lon: finalOrigin[1]
@@ -128,6 +287,95 @@ export default function FloatingRoutePanel({
     } catch (error) {
       console.error("Route request failed:", error);
       alert("Error requesting route.");
+    } finally {
+      setCalculating(false);
+    }
+  };
+
+  // ==============================
+  // City change
+  // ==============================
+  const handleCityQueryChange = (value) => {
+    setCityQuery(value);
+    clearTimeout(cityTimeout);
+    cityRequestRef.current?.abort();
+
+    // Configured cities are suggested immediately
+    const configured = searchConfiguredCities(value, cities);
+    setCitySuggestions(configured);
+
+    if (value.trim().length < 2) {
+      setCitySearching(false);
+      return;
+    }
+
+    setCitySearching(true);
+
+    cityTimeout = setTimeout(async () => {
+      const controller = new AbortController();
+      cityRequestRef.current = controller;
+
+      try {
+        const remote = await searchCities(value, controller.signal);
+        setCitySuggestions(mergeCitySuggestions(configured, remote));
+      } catch (error) {
+        if (error.name !== "AbortError") {
+          console.error("City search failed:", error);
+        }
+      } finally {
+        if (cityRequestRef.current === controller) {
+          setCitySearching(false);
+        }
+      }
+    }, 400);
+  };
+
+  const resetRouteInputs = () => {
+    clearTimeout(originTimeout);
+    clearTimeout(destinationTimeout);
+
+    setOrigin("");
+    setDestination("");
+    setOriginCoords(null);
+    setDestinationCoords(null);
+    setOriginSuggestions([]);
+    setDestinationSuggestions([]);
+  };
+
+  const selectCity = (city) => {
+    clearTimeout(cityTimeout);
+    cityRequestRef.current?.abort();
+
+    setCityQuery(city.label);
+    setCitySuggestions([]);
+    setCitySearching(false);
+
+    // Same city selected again: nothing to reset
+    if (city.key === selectedCity?.key) return;
+
+    // Addresses of the previous city are no longer valid
+    resetRouteInputs();
+
+    onCityChange(city);
+  };
+
+  const cancelCitySearch = () => {
+    clearTimeout(cityTimeout);
+    cityRequestRef.current?.abort();
+
+    setCityQuery(selectedCity?.label || "");
+    setCitySuggestions([]);
+    setCitySearching(false);
+  };
+
+  const handleCityKeyDown = (event) => {
+    if (event.key === "Enter" && citySuggestions.length > 0) {
+      event.preventDefault();
+      selectCity(citySuggestions[0]);
+    }
+
+    if (event.key === "Escape") {
+      cancelCitySearch();
     }
   };
 
@@ -138,6 +386,13 @@ export default function FloatingRoutePanel({
     setOrigin(value);
     setOriginCoords(null);
     clearTimeout(originTimeout);
+
+    // The pin stays while typing; it is removed when the field is emptied
+    if (!value.trim()) {
+      setOriginSuggestions([]);
+      onEndpointChange?.("origin", null);
+      return;
+    }
 
     originTimeout = setTimeout(async () => {
       const results = await searchPlaces(value, activeCityBounds);
@@ -153,11 +408,22 @@ export default function FloatingRoutePanel({
     setDestinationCoords(null);
     clearTimeout(destinationTimeout);
 
+    // The pin stays while typing; it is removed when the field is emptied
+    if (!value.trim()) {
+      setDestinationSuggestions([]);
+      onEndpointChange?.("destination", null);
+      return;
+    }
+
     destinationTimeout = setTimeout(async () => {
       const results = await searchPlaces(value, activeCityBounds);
       setDestinationSuggestions(results);
     }, 300);
   };
+
+  const showCityDropdown =
+    cityQuery !== (selectedCity?.label || "") &&
+    (citySuggestions.length > 0 || citySearching || cityQuery.trim().length >= 2);
 
   return (
     <div
@@ -178,20 +444,51 @@ export default function FloatingRoutePanel({
         <div className="route-panel-body">
           {/* CITY SELECTOR */}
           <div className="city-selector">
-            <select
-              value={selectedCity}
-              onChange={(e) => onCityChange(e.target.value)}
-            >
-              {Object.entries(cities).map(([key, city]) => (
-                <option key={key} value={key}>
-                  {city.label}
-                </option>
-              ))}
-            </select>
+            <input
+              type="text"
+              placeholder="City"
+              value={cityQuery}
+              onChange={(e) => handleCityQueryChange(e.target.value)}
+              onKeyDown={handleCityKeyDown}
+              onFocus={(e) => e.target.select()}
+              autoComplete="off"
+            />
+
+            {showCityDropdown && (
+              <div className="suggestions">
+                {citySuggestions.map((city) => (
+                  <div
+                    key={city.key}
+                    className="suggestion-item city-suggestion-item"
+                    onClick={() => selectCity(city)}
+                  >
+                    <span className="city-suggestion-name">
+                      {city.label}
+                      {city.configured && (
+                        <span className="city-suggestion-badge">SafeNav</span>
+                      )}
+                    </span>
+                    {city.description && !city.configured && (
+                      <span className="city-suggestion-description">
+                        {city.description}
+                      </span>
+                    )}
+                  </div>
+                ))}
+
+                {citySearching && (
+                  <div className="city-suggestion-status">Searching…</div>
+                )}
+
+                {!citySearching && citySuggestions.length === 0 && (
+                  <div className="city-suggestion-status">No cities found</div>
+                )}
+              </div>
+            )}
           </div>
           {/*Map Style selector*/}
           <MapStyleSelector onMapStyleChange={onMapStyleChange} />
-          
+
           {/* ORIGIN */}
           <input
             type="text"
@@ -206,9 +503,14 @@ export default function FloatingRoutePanel({
                   key={place.place_id}
                   className="suggestion-item"
                   onClick={() => {
+                    const coords = [parseFloat(place.lat), parseFloat(place.lon)];
+
                     setOrigin(place.display_name);
-                    setOriginCoords([parseFloat(place.lat), parseFloat(place.lon)]);
+                    setOriginCoords(coords);
                     setOriginSuggestions([]);
+
+                    // Show the origin on the map and adjust the view
+                    onEndpointChange?.("origin", coords, place.display_name);
                   }}
                 >
                   {place.display_name}
@@ -231,9 +533,14 @@ export default function FloatingRoutePanel({
                   key={place.place_id}
                   className="suggestion-item"
                   onClick={() => {
+                    const coords = [parseFloat(place.lat), parseFloat(place.lon)];
+
                     setDestination(place.display_name);
-                    setDestinationCoords([parseFloat(place.lat), parseFloat(place.lon)]);
+                    setDestinationCoords(coords);
                     setDestinationSuggestions([]);
+
+                    // Show the destination on the map and adjust the view
+                    onEndpointChange?.("destination", coords, place.display_name);
                   }}
                 >
                   {place.display_name}
@@ -243,9 +550,19 @@ export default function FloatingRoutePanel({
           )}
 
           {/*Calculate Route Buttom*/}
-          <button onClick={handleSubmit}>
-            Calculate Route
+          <button onClick={handleSubmit} disabled={calculating}>
+            {calculating ? "Calculating…" : "Calculate Route"}
           </button>
+
+          {/* ROUTE CANDIDATES */}
+          <RouteList
+            routes={routes}
+            contextDescription={contextDescription}
+            selectedRouteId={selectedRouteId}
+            hoveredRouteId={hoveredRouteId}
+            onRouteSelect={onRouteSelect}
+            onRouteHover={onRouteHover}
+          />
         </div>
       )}
     </div>

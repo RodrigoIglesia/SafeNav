@@ -25,7 +25,8 @@ or route safety/comfort evaluation.
 #      city graph (vectorized, milliseconds).
 #   4. If the requested area is not covered by the city graph, a per-area
 #      graph is downloaded and cached as a fallback.
-# TODO: Support multi-city graph selection (e.g. city detection from Area).
+# Multi-city: the city comes from RouteRequest.city (via the Routing Engine).
+#   Up to MAX_CITY_GRAPHS_IN_MEMORY city graphs are kept in memory (LRU).
 # TODO: Evaluate building city graphs offline from Geofabrik .osm.pbf extracts.
 # TODO: Update IRoadGraphAccess for the final multi-city design.
 # TODO: Replace print statements with structured logging.
@@ -79,6 +80,9 @@ import threading
 import hashlib
 import json
 import random
+import re
+import unicodedata
+from collections import OrderedDict
 
 
 class _OverpassRetryableError(Exception):
@@ -103,9 +107,17 @@ class DataManagement(IRoadGraphAccess, IContextDataAccess):
 
     # Geocoding queries used to download a whole city graph.
     # Cities not listed here are geocoded using the city name directly.
+    # Keys are normalized with _safe_city() (lowercase, no accents, "_" separators).
     CITY_PLACE_QUERIES = {
         "madrid": "Madrid, Spain",
     }
+
+    # City used when a request does not specify one (backwards compatibility).
+    DEFAULT_CITY = "Madrid"
+
+    # Maximum number of city graphs kept in memory. The least recently used
+    # city is evicted; it stays cached on disk and reloads in a few seconds.
+    MAX_CITY_GRAPHS_IN_MEMORY = 3
 
     # Extra distance around the city boundary included in the city graph,
     # so routes near the municipal border are not cut.
@@ -120,7 +132,7 @@ class DataManagement(IRoadGraphAccess, IContextDataAccess):
 
     # In-memory city graph cache shared by all instances in the process.
     # city_key -> {"graph", "boundary", "node_ids", "lat_rad", "lon_rad"}
-    _city_graphs: dict = {}
+    _city_graphs: "OrderedDict[str, dict]" = OrderedDict()
     _city_graphs_lock = threading.Lock()
     _city_locks: dict = {}
 
@@ -153,15 +165,20 @@ class DataManagement(IRoadGraphAccess, IContextDataAccess):
     # ==========================================================
     # I_RoadGraphAccess implementation
     # ==========================================================
-    def get_graph_data(self, area: Area, city="Madrid") -> GraphData:
+    def get_graph_data(self, area: Area, city: str | None = None) -> GraphData:
         """
         Gets graph data from ext data source and transform it to SafeNav data model
+
+        `city` is a geocodable name (e.g. "Valencia, Comunitat Valenciana, Spain").
+        When missing, DEFAULT_CITY is used.
         """
+        city = self._resolve_city(city)
+
         print(f"DM: Retrieving graph data for city {city}") #TODO: Change to logging
 
         return self._fetch_road_graph_data(area, city)
 
-    def preload_graph(self, city="Madrid", background=True):
+    def preload_graph(self, city: str | None = None, background=True):
         """
         Loads (and downloads if needed) the city graph ahead of the first request.
 
@@ -169,6 +186,8 @@ class DataManagement(IRoadGraphAccess, IContextDataAccess):
         With background=True the load runs in a daemon thread and this
         method returns immediately.
         """
+        city = self._resolve_city(city)
+
         if background:
             thread = threading.Thread(
                 target=self._load_city_graph,
@@ -791,6 +810,7 @@ class DataManagement(IRoadGraphAccess, IContextDataAccess):
         with self._city_graphs_lock:
             entry = self._city_graphs.get(city_key)
             if entry is not None:
+                self._city_graphs.move_to_end(city_key)
                 return entry
             city_lock = self._city_locks.setdefault(city_key, threading.Lock())
 
@@ -821,6 +841,11 @@ class DataManagement(IRoadGraphAccess, IContextDataAccess):
 
             with self._city_graphs_lock:
                 self._city_graphs[city_key] = entry
+                self._city_graphs.move_to_end(city_key)
+
+                while len(self._city_graphs) > self.MAX_CITY_GRAPHS_IN_MEMORY:
+                    evicted_key, _ = self._city_graphs.popitem(last=False)
+                    print(f"DM: Evicted city graph '{evicted_key}' from memory")
 
             return entry
 
@@ -951,8 +976,25 @@ class DataManagement(IRoadGraphAccess, IContextDataAccess):
     # ----------------------------------------------------------
     # Cache helpers
     # ----------------------------------------------------------
+    def _resolve_city(self, city: str | None) -> str:
+        city = (city or "").strip()
+
+        if not city:
+            print(f"DM: No city in request, using default city {self.DEFAULT_CITY}")
+            return self.DEFAULT_CITY
+
+        return city
+
     def _safe_city(self, city: str) -> str:
-        return city.strip().replace(" ", "_").lower()
+        """
+        Stable key for caches and file names:
+        "Málaga, Andalucía, España" -> "malaga_andalucia_espana".
+        """
+        normalized = unicodedata.normalize("NFKD", city or "")
+        ascii_text = normalized.encode("ascii", "ignore").decode("ascii").lower()
+        key = re.sub(r"[^a-z0-9]+", "_", ascii_text).strip("_")
+
+        return key or "unknown_city"
 
     def _get_city_graph_cache_path(self, city: str) -> Path:
         return self.cache_dir / f"{self._safe_city(city)}_{self.NETWORK_TYPE}_city.pkl"

@@ -204,3 +204,22 @@
   font-size: 11px;
   color: #6b7280;
 }
+
+
+/* ===============================
+   Elements not in the selected route
+   =============================== */
+
+.context-sticker.is-dimmed {
+  border-color: #9ca3af;
+  background: rgba(243, 244, 246, 0.9);
+  filter: grayscale(1);
+  opacity: 0.5;
+  transform: rotate(-6deg) scale(0.8);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15);
+}
+
+.context-sticker-wrapper:hover .context-sticker.is-dimmed {
+  opacity: 0.9;
+  transform: rotate(0deg) scale(1.05);
+}

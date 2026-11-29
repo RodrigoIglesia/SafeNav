@@ -1,0 +1,167 @@
+/* src/components/map/WeatherAlertLayer.css */
+
+/* Remove Leaflet's default divIcon white box */
+.weather-alert-wrapper {
+  background: transparent;
+  border: none;
+}
+
+.weather-alert-badge {
+  --alert-color: #3b82f6;
+
+  box-sizing: border-box;
+  height: 30px;
+
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+
+  padding: 0 7px 0 4px;
+
+  border: 2px solid var(--alert-color);
+  border-radius: 15px;
+  background: rgba(255, 255, 255, 0.97);
+
+  box-shadow:
+    0 3px 8px rgba(0, 0, 0, 0.3),
+    0 0 0 2px rgba(255, 255, 255, 0.85);
+
+  cursor: pointer;
+  white-space: nowrap;
+
+  transition: transform 0.15s ease, opacity 0.15s ease;
+}
+
+.weather-alert-badge.level-high     { --alert-color: #dc2626; }
+.weather-alert-badge.level-moderate { --alert-color: #f59e0b; }
+.weather-alert-badge.level-info     { --alert-color: #3b82f6; }
+
+.weather-alert-badge.level-high {
+  animation: weather-alert-pulse 2s ease-in-out infinite;
+}
+
+.weather-alert-wrapper:hover .weather-alert-badge {
+  transform: scale(1.15);
+}
+
+/* Exclamation sign in the alert color */
+.weather-alert-sign {
+  width: 18px;
+  height: 18px;
+
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+
+  margin-right: 2px;
+
+  border-radius: 50%;
+  background: var(--alert-color);
+  color: #fff;
+
+  font-family: sans-serif;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.weather-alert-emoji {
+  width: 20px;
+  text-align: center;
+  font-size: 15px;
+  line-height: 1;
+  font-family:
+    "Apple Color Emoji",
+    "Segoe UI Emoji",
+    "Noto Color Emoji",
+    sans-serif;
+  user-select: none;
+}
+
+.weather-alert-extra {
+  font-family: sans-serif;
+  font-size: 11px;
+  font-weight: 700;
+  color: #555;
+}
+
+
+/* Badge of a route that is not selected */
+.weather-alert-badge.is-dimmed {
+  --alert-color: #9ca3af;
+
+  background: rgba(243, 244, 246, 0.92);
+  filter: grayscale(1);
+  opacity: 0.6;
+  transform: scale(0.85);
+  animation: none;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15);
+}
+
+.weather-alert-wrapper:hover .weather-alert-badge.is-dimmed {
+  opacity: 0.95;
+  transform: scale(1);
+}
+
+@keyframes weather-alert-pulse {
+  0%, 100% {
+    box-shadow:
+      0 3px 8px rgba(0, 0, 0, 0.3),
+      0 0 0 2px rgba(255, 255, 255, 0.85);
+  }
+  50% {
+    box-shadow:
+      0 3px 8px rgba(0, 0, 0, 0.3),
+      0 0 0 6px rgba(220, 38, 38, 0.25);
+  }
+}
+
+
+/* ===============================
+   Tooltip
+   =============================== */
+
+.leaflet-tooltip.weather-alert-tooltip {
+  padding: 8px 10px;
+
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.96);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+
+  font-family: sans-serif;
+  color: #333;
+}
+
+.leaflet-tooltip.weather-alert-tooltip::before {
+  border-top-color: rgba(255, 255, 255, 0.96);
+}
+
+.weather-alert-tooltip-title {
+  margin-bottom: 4px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.weather-alert-tooltip-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+
+  margin-top: 3px;
+  padding-left: 6px;
+
+  border-left: 3px solid var(--alert-color, #9ca3af);
+
+  font-size: 12px;
+}
+
+.weather-alert-tooltip-emoji {
+  font-size: 13px;
+}
+
+.weather-alert-tooltip-detail {
+  color: #6b7280;
+  font-size: 11px;
+}

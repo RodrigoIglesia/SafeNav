@@ -8,15 +8,22 @@
  * Responsibilities:
  * - Transform SafeNav route geometries into Leaflet coordinates.
  * - Render route candidate polylines.
- * - Apply route visualization styles.
+ * - Apply route visualization styles:
+ *     selected route -> blue with glow, drawn on top
+ *     other routes   -> grey
+ * - Report hover and click on a route (selection is owned by MapView).
  *
  * This component intentionally does not handle contextual data.
  * Context visualization belongs to ContextLayer.
  */
 
-import { useState } from "react";
 import { Polyline } from "react-leaflet";
 import "./RoutesLayer.css";
+
+
+const SELECTED_COLOR = "#2563eb";
+const UNSELECTED_COLOR = "#9ca3af";
+const UNSELECTED_HOVER_COLOR = "#6b7280";
 
 
 /**
@@ -44,22 +51,24 @@ function mapRoutesToPolylines(routes) {
 /**
  * Individual route visualization.
  */
-function RoutePolyline({ route, isPrimary }) {
-  const [hovered, setHovered] = useState(false);
-
-  const color = isPrimary ? "#2563eb" : "#6b7280";
+function RoutePolyline({ route, isSelected, isHovered, onSelect, onHover }) {
+  const color = isSelected
+    ? SELECTED_COLOR
+    : isHovered
+      ? UNSELECTED_HOVER_COLOR
+      : UNSELECTED_COLOR;
 
   return (
     <>
       {/* Glow layer */}
-      {(isPrimary || hovered) && (
+      {(isSelected || isHovered) && (
         <Polyline
           positions={route.latlngs}
           interactive={false}
           pathOptions={{
             color,
-            weight: hovered ? 16 : 11,
-            opacity: hovered ? 0.35 : 0.18,
+            weight: isHovered ? 16 : 11,
+            opacity: isHovered ? 0.35 : 0.18,
             lineCap: "round",
             lineJoin: "round"
           }}
@@ -73,25 +82,25 @@ function RoutePolyline({ route, isPrimary }) {
         interactive={false}
         pathOptions={{
           color,
-          weight: hovered
+          weight: isHovered
             ? 8
-            : isPrimary
-              ? 5
-              : 3,
-          opacity: hovered
+            : isSelected
+              ? 6
+              : 4,
+          opacity: isHovered
             ? 1
-            : isPrimary
+            : isSelected
               ? 0.95
-              : 0.65,
+              : 0.7,
           lineCap: "round",
           lineJoin: "round"
         }}
         className={[
           "route-polyline",
-          isPrimary
+          isSelected
             ? "route-polyline-primary"
             : "route-polyline-alternative",
-          hovered
+          isHovered
             ? "route-polyline-hovered"
             : ""
         ].join(" ")}
@@ -106,13 +115,9 @@ function RoutePolyline({ route, isPrimary }) {
           opacity: 0
         }}
         eventHandlers={{
-          mouseover: () => {
-            console.log("Route hover:", route.id);
-            setHovered(true);
-          },
-          mouseout: () => {
-            setHovered(false);
-          }
+          click: () => onSelect?.(route.id),
+          mouseover: () => onHover?.(route.id),
+          mouseout: () => onHover?.(null)
         }}
       />
     </>
@@ -123,20 +128,38 @@ function RoutePolyline({ route, isPrimary }) {
 /*
  * RoutesLayer visualization
  */
-export default function RoutesLayer({ routes }) {
+export default function RoutesLayer({
+  routes,
+  selectedRouteId,
+  hoveredRouteId,
+  onRouteSelect,
+  onRouteHover
+}) {
   const polylines = mapRoutesToPolylines(routes);
 
   if (polylines.length === 0) {
     return null;
   }
 
+  // Without an explicit selection, the first route is shown as selected
+  const effectiveSelectedId = selectedRouteId ?? polylines[0].id;
+
+  // Leaflet draws in order: grey routes first, selected route last (on top)
+  const ordered = [
+    ...polylines.filter((route) => route.id !== effectiveSelectedId),
+    ...polylines.filter((route) => route.id === effectiveSelectedId)
+  ];
+
   return (
     <>
-      {polylines.map((route, index) => (
+      {ordered.map((route) => (
         <RoutePolyline
           key={route.id}
           route={route}
-          isPrimary={index === 0}
+          isSelected={route.id === effectiveSelectedId}
+          isHovered={route.id === hoveredRouteId}
+          onSelect={onRouteSelect}
+          onHover={onRouteHover}
         />
       ))}
     </>

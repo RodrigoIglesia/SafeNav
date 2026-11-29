@@ -31,7 +31,8 @@ import "./ContextLayer.css";
  *   at their center.
  * - Each layer can be shown/hidden through `visibleLayers`.
  * - Layers with `minZoom` are hidden when zoomed out to avoid clutter.
- * - In debug mode, clicking a route shows its raw RouteContext.
+ * - Features of the selected route keep their colors; the rest are grey.
+ * - In debug mode, clicking a route selects it and shows its raw RouteContext.
  *
  * Panes:
  * - context-areas    (z 350): below routes (overlay pane, z 400).
@@ -42,6 +43,9 @@ export default function ContextLayer({
   contextDescription,
   features,
   visibleLayers,
+  selectedRouteId,
+  onRouteSelect,
+  onRouteHover,
   debug = true
 }) {
   const zoom = useZoom();
@@ -50,6 +54,16 @@ export default function ContextLayer({
     (layer) => visibleLayers?.[layer.key] && zoom >= layer.minZoom
   );
 
+  // Grey out features that do not belong to the selected route.
+  // Dimmed features are rendered first so highlighted ones stay on top.
+  const layerEntries = (layer) =>
+    (features?.[layer.key] ?? [])
+      .map((entry) => ({
+        ...entry,
+        dimmed: Boolean(selectedRouteId) && !entry.routeIds.has(selectedRouteId)
+      }))
+      .sort((a, b) => Number(b.dimmed) - Number(a.dimmed));
+
   return (
     <>
       {/* Area geometries (below routes) */}
@@ -57,8 +71,8 @@ export default function ContextLayer({
         {activeLayers
           .filter((layer) => layer.kind === "area")
           .map((layer) =>
-            (features?.[layer.key] ?? []).map(({ id, feature }) => (
-              <AreaShape key={id} layer={layer} feature={feature} />
+            layerEntries(layer).map(({ id, feature, dimmed }) => (
+              <AreaShape key={id} layer={layer} feature={feature} dimmed={dimmed} />
             ))
           )}
       </Pane>
@@ -66,8 +80,8 @@ export default function ContextLayer({
       {/* Stickers (above routes) */}
       <Pane name="context-stickers" style={{ zIndex: 550 }}>
         {activeLayers.map((layer) =>
-          (features?.[layer.key] ?? []).map(({ id, feature }) => (
-            <FeatureSticker key={id} layer={layer} feature={feature} />
+          layerEntries(layer).map(({ id, feature, dimmed }) => (
+            <FeatureSticker key={id} layer={layer} feature={feature} dimmed={dimmed} />
           ))
         )}
       </Pane>
@@ -77,6 +91,8 @@ export default function ContextLayer({
         <RouteContextDebug
           routes={routes}
           contextDescription={contextDescription}
+          onRouteSelect={onRouteSelect}
+          onRouteHover={onRouteHover}
         />
       )}
     </>
@@ -121,7 +137,7 @@ function stickerPosition(layer, feature) {
 }
 
 
-function FeatureSticker({ layer, feature }) {
+function FeatureSticker({ layer, feature, dimmed }) {
   const position = stickerPosition(layer, feature);
 
   if (!position) {
@@ -133,7 +149,8 @@ function FeatureSticker({ layer, feature }) {
   return (
     <Marker
       position={position}
-      icon={getStickerIcon(layer.key)}
+      icon={getStickerIcon(layer.key, dimmed)}
+      zIndexOffset={dimmed ? 0 : 1000}
       keyboard={false}
       riseOnHover={true}
     >
@@ -156,7 +173,7 @@ function FeatureSticker({ layer, feature }) {
 }
 
 
-function AreaShape({ layer, feature }) {
+function AreaShape({ layer, feature, dimmed }) {
   const positions = areaPositions(feature);
 
   if (!positions) {
@@ -167,14 +184,25 @@ function AreaShape({ layer, feature }) {
     <Polygon
       positions={positions}
       interactive={false}
-      pathOptions={{
-        color: layer.color,
-        weight: 1.5,
-        opacity: 0.8,
-        fillColor: layer.fillColor ?? layer.color,
-        fillOpacity: layer.fillOpacity ?? 0.15,
-        dashArray: layer.dashArray
-      }}
+      pathOptions={
+        dimmed
+          ? {
+              color: "#9ca3af",
+              weight: 1,
+              opacity: 0.5,
+              fillColor: "#9ca3af",
+              fillOpacity: 0.08,
+              dashArray: layer.dashArray
+            }
+          : {
+              color: layer.color,
+              weight: 1.5,
+              opacity: 0.8,
+              fillColor: layer.fillColor ?? layer.color,
+              fillOpacity: layer.fillOpacity ?? 0.15,
+              dashArray: layer.dashArray
+            }
+      }
     />
   );
 }
@@ -184,7 +212,12 @@ function AreaShape({ layer, feature }) {
 // Debug popup
 // ===============================
 
-function RouteContextDebug({ routes, contextDescription }) {
+function RouteContextDebug({
+  routes,
+  contextDescription,
+  onRouteSelect,
+  onRouteHover
+}) {
   if (!routes?.items || !contextDescription?.items) {
     return null;
   }
@@ -219,6 +252,13 @@ function RouteContextDebug({ routes, contextDescription }) {
               color: "transparent",
               opacity: 0,
               weight: 15
+            }}
+            // This line is drawn above RoutesLayer, so it must forward
+            // hover/click to keep route selection working.
+            eventHandlers={{
+              click: () => onRouteSelect?.(route.id),
+              mouseover: () => onRouteHover?.(route.id),
+              mouseout: () => onRouteHover?.(null)
             }}
           >
             <Popup

@@ -90,3 +90,17 @@ export function areaPositions(feature) {
 
   return positions.length >= 3 ? positions : null;
 }
+
+
+/**
+ * Number of urban features of each layer associated with one route.
+ *
+ * Returns: { [layerKey]: number }
+ */
+export function countRouteFeatures(routeContext) {
+  const urban = routeContext?.urban ?? {};
+
+  return Object.fromEntries(
+    CONTEXT_LAYERS.map((layer) => [layer.key, (urban[layer.key] ?? []).length])
+  );
+}

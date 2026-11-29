@@ -221,3 +221,155 @@
   margin-top: 4px;
   font-size: 12px;
 }
+
+
+/* ===============================
+   Sections
+   =============================== */
+
+.context-panel {
+  width: 250px;
+}
+
+.context-panel-section-title {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+
+  margin: 4px 0 2px;
+
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: #6b7280;
+}
+
+
+/* ===============================
+   Weather
+   =============================== */
+
+.weather-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+
+  padding-bottom: 8px;
+  margin-bottom: 2px;
+
+  border-bottom: 1px solid rgba(0, 0, 0, 0.08);
+}
+
+.weather-section-time {
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: 0;
+  color: #9ca3af;
+}
+
+.weather-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+}
+
+.weather-metric {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+
+  padding: 5px 6px;
+
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.04);
+}
+
+.weather-metric-icon {
+  font-size: 14px;
+  font-family:
+    "Apple Color Emoji",
+    "Segoe UI Emoji",
+    "Noto Color Emoji",
+    sans-serif;
+}
+
+.weather-metric-text {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.15;
+}
+
+.weather-metric-value {
+  font-size: 13px;
+  font-weight: 700;
+  color: #111;
+}
+
+.weather-metric-label {
+  font-size: 10px;
+  color: #6b7280;
+}
+
+.weather-alerts {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.weather-alert-item {
+  --alert-color: #9ca3af;
+
+  display: flex;
+  align-items: center;
+  gap: 8px;
+
+  padding: 5px 8px;
+
+  border-left: 4px solid var(--alert-color);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--alert-color) 10%, white);
+}
+
+.weather-alert-item-emoji {
+  font-size: 16px;
+  font-family:
+    "Apple Color Emoji",
+    "Segoe UI Emoji",
+    "Noto Color Emoji",
+    sans-serif;
+}
+
+.weather-alert-item-text {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.2;
+}
+
+.weather-alert-item-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: #222;
+}
+
+.weather-alert-item-detail {
+  font-size: 11px;
+  color: #6b7280;
+}
+
+.weather-alert-none {
+  padding: 5px 8px;
+
+  border-radius: 6px;
+  background: rgba(22, 163, 74, 0.08);
+
+  font-size: 12px;
+  font-weight: 600;
+  color: #15803d;
+}
+
+/* Scroll on small screens instead of overflowing the map */
+.context-panel-body {
+  max-height: calc(100vh - 160px);
+  overflow-y: auto;
+}

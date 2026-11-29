@@ -19,7 +19,11 @@ def create_route(request_body: RouteRequest, request: Request):
     routing_service: IRoutingService = request.app.state.routing_service
     geospatial_service: IGeospatialService = request.app.state.geospatial_service
     context_service: IContextService = request.app.state.context_service
-    
+
+    # The selected city travels inside RouteRequest.city to the Routing Engine,
+    # which uses it to request the corresponding city graph from Data Management.
+    print(f"API: Route request received for city: {request_body.city}")
+
     # Call routing service to calculate route candidates
     candidates = routing_service.calculate_routes(request_body)
     print(f"API: Response from RoutingEengine: {candidates}")

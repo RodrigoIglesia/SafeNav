@@ -1,0 +1,94 @@
+/* src/components/map/EndpointMarkers.css */
+
+/* Remove Leaflet's default divIcon white box */
+.endpoint-pin-wrapper {
+  background: transparent;
+  border: none;
+}
+
+/* Teardrop pin: rotated square with one sharp corner pointing down */
+.endpoint-pin {
+  --pin-color: #2563eb;
+
+  position: absolute;
+  left: 2px;
+  top: 0;
+
+  box-sizing: border-box;
+  width: 26px;
+  height: 26px;
+
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  border: 3px solid #fff;
+  border-radius: 50% 50% 50% 0;
+  background: var(--pin-color);
+
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.35);
+
+  transform: rotate(-45deg);
+  transform-origin: center;
+
+  animation: endpoint-pin-drop 0.35s ease-out;
+}
+
+.endpoint-pin-origin {
+  --pin-color: #16a34a;
+}
+
+.endpoint-pin-destination {
+  --pin-color: #dc2626;
+}
+
+.endpoint-pin-letter {
+  transform: rotate(45deg);
+
+  font-family: sans-serif;
+  font-size: 12px;
+  font-weight: 800;
+  color: #fff;
+}
+
+@keyframes endpoint-pin-drop {
+  0% {
+    opacity: 0;
+    transform: translateY(-14px) rotate(-45deg);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) rotate(-45deg);
+  }
+}
+
+
+/* ===============================
+   Tooltip
+   =============================== */
+
+.leaflet-tooltip.endpoint-tooltip {
+  padding: 6px 10px;
+
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.95);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+
+  font-family: sans-serif;
+  font-size: 12px;
+  color: #333;
+}
+
+.leaflet-tooltip.endpoint-tooltip::before {
+  border-top-color: rgba(255, 255, 255, 0.95);
+}
+
+.endpoint-tooltip-label {
+  max-width: 220px;
+  margin-top: 2px;
+
+  white-space: normal;
+  font-size: 11px;
+  color: #6b7280;
+}

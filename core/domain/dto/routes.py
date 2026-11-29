@@ -21,6 +21,7 @@ from .geospatial import ContextDescription
 class RouteRequest(BaseModel):
     """Represents a route request made by the user through the API."""
 
+    city: str | None = None
     origin: Point = Field(
         ...,
         description="Starting point of the route",

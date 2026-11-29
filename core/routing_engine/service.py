@@ -46,15 +46,17 @@ class RoutingEngine(IRoutingService):
         """
 
         #TODO: Change to logging
-        print(f"RE: Calculating routes from {request.origin} to {request.destination} with preferences {request.preferences}")
+        city = getattr(request, "city", None)
+
+        print(f"RE: Calculating routes in {city} from {request.origin} to {request.destination} with preferences {request.preferences}")
 
         t_start = time.perf_counter()
 
         # Calculate Area to request the Graph to calculate routes
         area = self._build_routing_area(request)
 
-        # TODO: Do we need city in the interface?
-        graph = self.road_graph_access.get_graph_data(area)
+        # The city selects which city graph Data Management uses
+        graph = self.road_graph_access.get_graph_data(area, city=city)
         print(f"RE: Retrieved graph with {len(graph.nodes)} nodes and {len(graph.edges)} edges")
 
         t_graph = time.perf_counter()
